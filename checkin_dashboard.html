@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>체크인 카운터 실사 대시보드</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f8f8f6;color:#1a1a1a;padding:24px;font-size:14px;}
+h1{font-size:18px;font-weight:500;margin-bottom:4px;}
+.subtitle{font-size:12px;color:#888;margin-bottom:20px;}
+.tabs{display:flex;gap:4px;margin-bottom:14px;flex-wrap:wrap;}
+.tab{padding:6px 16px;border:1px solid #ddd;border-radius:8px;font-size:13px;cursor:pointer;background:#fff;color:#666;}
+.tab.active{background:#1a1a1a;color:#fff;border-color:#1a1a1a;}
+.subtabs{display:flex;gap:4px;margin-bottom:14px;flex-wrap:wrap;}
+.subtab{padding:4px 12px;border:1px solid #e0e0e0;border-radius:8px;font-size:12px;cursor:pointer;background:transparent;color:#666;}
+.subtab.active{background:#f0f0ee;color:#1a1a1a;font-weight:500;}
+.panel{display:none;}.panel.active{display:block;}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:12px;}
+.metric{background:#f0f0ee;border-radius:8px;padding:10px 12px;}
+.ml{font-size:11px;color:#888;margin-bottom:3px;}
+.mv{font-size:18px;font-weight:500;color:#1a1a1a;}
+.mv-sm{font-size:13px;font-weight:500;color:#1a1a1a;}
+.pct-row{display:flex;gap:6px;margin-bottom:12px;}
+.pct-card{flex:1;background:#f0f0ee;border-radius:8px;padding:9px 11px;text-align:center;}
+.pct-card.mid{border:1.5px solid #aaa;}
+.pct-label{font-size:11px;color:#888;margin-bottom:2px;}
+.pct-val{font-size:15px;font-weight:500;color:#1a1a1a;}
+.sec-title{font-size:12px;font-weight:500;color:#666;margin-bottom:8px;margin-top:14px;}
+.divider{border:none;border-top:1px solid #e8e8e6;margin:12px 0;}
+.note-box{background:#f0f0ee;border-radius:8px;padding:12px 14px;margin-top:8px;}
+.note-row{display:flex;gap:6px;margin-bottom:5px;}
+.note-icon-warn{color:#c47a00;font-size:11px;flex-shrink:0;margin-top:1px;}
+.note-icon-info{color:#2a7fc0;font-size:11px;flex-shrink:0;margin-top:1px;}
+.note-text{font-size:12px;color:#555;line-height:1.55;}
+.chart-wrap{position:relative;width:100%;margin-bottom:6px;}
+.no-data{font-size:12px;color:#aaa;padding:6px 0;}
+.legend{display:flex;gap:12px;font-size:11px;color:#888;margin-bottom:6px;}
+.legend span{display:flex;align-items:center;gap:4px;}
+.legend-sq{width:10px;height:10px;border-radius:2px;display:inline-block;}
+</style>
+</head>
+<body>
+<h1>체크인 카운터 실사 대시보드</h1>
+<p class="subtitle">인천공항 출발편 EY 승객 체크인 대기시간 분석 — 실사 데이터 기반</p>
+
+<div class="tabs" id="mainTabs">
+  <button class="tab active" onclick="switchMain('case',event)">케이스별</button>
+  <button class="tab" onclick="switchMain('flight',event)">편명별</button>
+</div>
+<div id="casePanel" class="panel active">
+  <div class="subtabs" id="caseTabs"></div>
+  <div id="caseContent"></div>
+</div>
+<div id="flightPanel" class="panel">
+  <div class="subtabs" id="flightTabs"></div>
+  <div id="flightContent"></div>
+</div>
+
+<script>
+const CD={
+  'Case 1':{label:'YP731+801 (NRT+HKG) — 수요일',eyCounters:7,preQueue:34,
+    serviceTimes:[258,307,159,323,199,254,90,287,122,94,364,93,114,101,180,77,76,156,202],
+    waitData:[{t:'05:44',w:10},{t:'06:14',w:6}],
+    queueFlow:[{t:'05:25',n:7},{t:'05:33',n:15},{t:'05:36',n:17},{t:'05:39',n:27},{t:'05:44',n:31},{t:'05:48',n:34},{t:'06:38',n:13},{t:'06:40',n:29},{t:'06:45',n:8},{t:'06:50',n:25},{t:'07:11',n:26},{t:'07:22',n:0}],
+    notes:[{y:0,t:'EY 카운터 7개로 전체 Case 중 가장 넉넉한 구성. 34명 오픈 전 대기를 10~15분 내 소화.'},{y:0,t:'비온체 전용 카운터 없이 혼합 운영. 온체 비율 63~64%로 중간 수준.'},{y:1,t:'06:45~07:15 구간이 2차 피크 (25~29명 대기). 출발 2시간 전 전후가 가장 혼잡.'},{y:0,t:'출발 1.5시간 전(07:15~)부터는 대기 없이 즉시 이용 가능.'},{y:1,t:'K3 카운터 일시 중단 발생. 돌발 상황 시 줄 전체에 영향.'}]},
+  'Case 2':{label:'YP733+101 (NRT+LAX) — 화요일',eyCounters:5,preQueue:37,
+    serviceTimes:null,
+    waitData:[{t:'10:13',w:14},{t:'10:13',w:16},{t:'10:19',w:20},{t:'10:22',w:26},{t:'10:24',w:24},{t:'10:40',w:19},{t:'10:43',w:16},{t:'10:48',w:12},{t:'10:55',w:8}],
+    queueFlow:[{t:'09:14',n:37},{t:'09:20',n:50},{t:'09:28',n:0},{t:'10:00',n:15},{t:'10:10',n:65},{t:'10:19',n:80},{t:'10:30',n:85},{t:'10:40',n:70},{t:'10:55',n:40},{t:'11:04',n:0}],
+    notes:[{y:0,t:'09:28, 약 13분 만에 1차 대기 해소. EY 5카운터가 NRT 단독 구간에서 빠르게 소화.'},{y:1,t:'10:10에 LAX 승객 50명이 일시에 유입되며 혼잡 급증. 피크 대기 20~26분.'},{y:0,t:'응대시간 관측 실패. NRT 2분 39초~3분 04초, LAX 3분 58초를 참조.'},{y:1,t:'YP101 온체 비율 54%로 낮아, LAX 편 시작 후 비온체 응대 비중 증가.'}]},
+  'Case 3':{label:'YP101 (LAX) — 목요일 단독',eyCounters:5,preQueue:59,
+    serviceTimes:[170,148,72,213,166,60,208,228,167,291,87,333,107,313,122,242,299,443,84,134,284,144,241,130,132,332,104,206,115,366,84,143,103,281,237,218,643,735,476,145,347,464,181,235,225,405,494,774,93,136,397,132,139,365,302,550,163,121,406,194,178,93,199,384,213,114,411,237,155,93,73,162,197,498,539,246,132,101,413,244],
+    waitData:[{t:'10:19',w:15},{t:'10:22',w:14},{t:'10:28',w:10},{t:'10:32',w:13},{t:'10:38',w:7},{t:'10:45',w:5},{t:'10:49',w:4},{t:'10:51',w:2},{t:'10:55',w:0}],
+    queueFlow:[{t:'10:19',n:59},{t:'10:24',n:62},{t:'10:30',n:67},{t:'10:35',n:69},{t:'10:40',n:49},{t:'10:45',n:50},{t:'10:51',n:53},{t:'10:55',n:0}],
+    notes:[{y:1,t:'오픈 전 EY 59명 대기 — Case 1(34명) 대비 1.7배. 단독 수속임에도 오픈 전 적체가 큰 편.'},{y:1,t:'최대 응대시간 12분 15초(외국인), 10분 43초(성인5명) 등 10분 이상 케이스 빈번. 미주 서류 확인 영향.'},{y:0,t:'10:55(출발 2시간 25분 전)에 대기 해소. 이후 도착 시 즉시 카운터 이용 가능.'},{y:0,t:'온체/비온체 명목상 분리였으나 실제는 단일 대기열 운영. 구분 실효성 없음.'}]},
+  'Case 4':{label:'YP731 (NRT) — 목요일 단독',eyCounters:3,preQueue:40,
+    serviceTimes:[80,143,167,141,197,201,57,119,100,142,171,102,263,74,328,102,102,149,82,73,141,352,140,73,104,117,123,67,111,183,135,97,94,166,140,100,155,58,82,99,51,94,49,84,139,80,79,37,84,129,56,99,166,78,149,100,95,131,72,52,98,336,168,60,90,94,117,46,90,105,92,115,71,95,92,115,105,83,90,98,66,157,346,80,83,129,305,298,215,135,216,181,215,148,491,365,534,319,241,471,331],
+    waitData:[{t:'06:09',w:6},{t:'06:10',w:6},{t:'06:12',w:4},{t:'06:14',w:4},{t:'06:15',w:4},{t:'06:16',w:4},{t:'06:17',w:6},{t:'06:18',w:5},{t:'06:19',w:8},{t:'06:20',w:8},{t:'06:21',w:9},{t:'06:25',w:7},{t:'06:27',w:8},{t:'06:30',w:7},{t:'06:34',w:8},{t:'06:36',w:7},{t:'06:38',w:7},{t:'06:42',w:7},{t:'06:46',w:8},{t:'06:48',w:6}],
+    queueFlow:[{t:'05:35',n:11},{t:'05:39',n:23},{t:'05:42',n:31},{t:'05:44',n:44},{t:'05:45',n:40},{t:'06:00',n:52},{t:'06:15',n:58},{t:'06:20',n:62},{t:'06:30',n:65},{t:'06:45',n:55},{t:'06:54',n:40}],
+    notes:[{y:0,t:'온체 비율 95% — 전체 Case 중 최고. 카운터 3개에도 불구하고 평균 응대 2분 39초로 가장 짧음.'},{y:0,t:'06:20~06:50이 피크 구간(7~9분 대기). 온체 비율 덕분에 Case 1(카운터 7개)보다 피크 대기가 짧음.'},{y:0,t:'06:37부터 직원이 수하물에 노란 태그 사전 부착. 06:42 이후 대기시간 소폭 감소와 연관 추정.'},{y:0,t:'대기 줄이 한 겹으로만 유지. 꺾임 없음.'}]},
+  'Case 5':{label:'YP601+111 (BKK+SFO) — 금요일',eyCounters:5,preQueue:89,
+    serviceTimes:[345,237,138,202,190,167,540,96,414,506,92,190,228,149,136,534,286,57,116,54,259,72,30,62,102,111,161,247,387,174,51,30,68,62,111,161,408,283,125,152,110,451,217,274,288,170,90,110,75,57,49,208,88,205,389,269,182,389,447,653,89,71,91,119,113,33,123,77,95,43,162,276,205,389,389,360,291,396,211],
+    waitData:[{t:'14:15 BKK',w:24},{t:'14:20',w:17},{t:'14:34',w:22},{t:'14:35',w:23},{t:'14:45',w:17},{t:'14:49',w:21},{t:'14:55',w:21},{t:'15:05',w:14},{t:'15:57 SFO',w:30},{t:'15:59',w:29},{t:'16:03',w:28},{t:'16:06',w:27},{t:'16:25',w:13},{t:'16:33',w:13},{t:'16:40',w:16}],
+    queueFlow:[{t:'14:15',n:89},{t:'14:20',n:95},{t:'14:30',n:100},{t:'14:45',n:90},{t:'15:00',n:70},{t:'15:27',n:40},{t:'15:55',n:75},{t:'16:05',n:80},{t:'16:25',n:50},{t:'16:40',n:30}],
+    notes:[{y:1,t:'SFO 오픈 직후(15:57~16:06) 대기 27~30분. BKK 수속 미완료 상태에서 SFO 승객 동시 유입.'},{y:1,t:'최대 응대시간 19분 27초(C14), 14분 55초(C11 유아 포함). 10분+ 케이스 6건(전체 5.6%).'},{y:1,t:'골프백 3개 팀이 21분 대기 후 수속. BKK 노선 골프백 평균 응대 약 8~10분.'},{y:0,t:'BKK(16:15 종료)와 SFO(15:55 오픈)의 20분 중첩 구간이 혼잡의 정점.'}]},
+  'Case 6':{label:'YP601+621+111 (BKK+DAD+SFO) — 수요일',eyCounters:8,preQueue:115,
+    serviceTimes:[133,192,660,86,87,182,239,121,168,85,313,438,358,268,278,98,597,405,73,128,385,73,59,130,131,248,104,206,115,366,84,143,103,281,144,241,130,132,332,104,206,115,366,84,143,103,281,171,150,132,222,745,112,52,72,288,300,772,110,301,121,47,152,238,157,144,96,264,157,112,48,172,237,464,170,188,45,327,530,166,26,200,240],
+    waitData:[],
+    queueFlow:[{t:'14:12',n:115},{t:'14:30',n:125},{t:'14:45',n:130},{t:'15:00',n:110},{t:'15:30',n:90},{t:'15:55',n:100},{t:'16:15',n:60},{t:'16:45',n:20}],
+    notes:[{y:1,t:'오픈 전 약 115명(비온체 45명+온체 70명). 전체 Case 중 두 번째로 많은 초기 적체.'},{y:1,t:'최대 응대시간 20분 00초(K1 비온체, 성인5+강아지 캐리어). 반려동물 동반이 단일 최장 기록.'},{y:0,t:'온체/비온체 실제 분리 운영된 유일한 Case. 온체 평균 4분 03초 vs 비온체 4분 23초.'},{y:1,t:'골프백 비온체 케이스 평균 8분 33초. 비온체 줄에서 10분+ 이상치 집중.'},{y:0,t:'15:55~16:15 구간에 세 편 동시 수속 — 이론상 최고 혼잡 20분 구간.'},{y:0,t:'대기 인원 흐름/승객 대기시간 관측 없음.'}]},
+  'Case 8':{label:'YP621+601 (DAD+BKK) — 화요일',eyCounters:9,preQueue:179,
+    serviceTimes:[101,226,913,148,146,325,691,67,471,237,197,360,255,279,411,136,196,199,219,417,162,391,431,251,262,69,79,139,195,196,353,513,69,216,142,420,164,128,228,98,162,79,454,139,337,283,79,198,75,63,78,99,189,113,185,60,163,296,542,110,62,192,146,66,512,454,169,298,210,273,104,335,149,240,1013,138,102,106,315,112,156,220,317,168,782,170,353,470,305,607,393,247,431,102,395,469,419,163,491,640,162,158],
+    waitData:[{t:'13:44',w:33},{t:'13:45',w:33},{t:'13:50',w:31},{t:'13:51',w:31},{t:'14:02',w:28},{t:'14:04',w:28},{t:'14:07',w:27},{t:'14:09',w:25},{t:'14:22',w:27},{t:'14:27',w:27},{t:'14:31',w:24},{t:'14:48',w:18},{t:'14:52',w:18},{t:'14:55',w:16},{t:'15:00',w:13},{t:'15:04',w:9},{t:'15:05',w:12},{t:'15:15',w:3}],
+    queueFlow:[{t:'13:45',n:179},{t:'13:50',n:197},{t:'14:00',n:220},{t:'14:10',n:240},{t:'14:22',n:250},{t:'14:30',n:230},{t:'14:45',n:200},{t:'15:00',n:150},{t:'15:15',n:60},{t:'15:18',n:0}],
+    notes:[{y:1,t:'오픈 전 EY 179명 — 전체 Case 중 압도적 최대. EY 카운터 9개(최다)로도 피크 33분 대기.'},{y:1,t:'최대 응대시간 16분 53초(C12 외국인가족+아기), 15분 13초(C15 골프백 풀셋).'},{y:0,t:'15:18(출발 1.5시간 전)에 대기 완전 해소. 이후 도착 시 즉시 이용 가능.'},{y:1,t:'오픈 직후부터 14:22까지 대기 급증(179→250명). 초반 30분이 가장 위험 구간.'},{y:0,t:'15:00 이후 도착이 가장 효율적.'}]},
+  'Case 9':{label:'YP131+103+151 (EWR+LAX+HNL) — 금요일',eyCounters:8,preQueue:100,
+    serviceTimes:[137,201,203,346,108,109,359,269,275,217,91,136,193,338,110,150,254,151,274,436,379,381,393,289,272,436,373,59,127,88,239,146,88,172,62,96,92,99,272,248,1212,149,60,90,98,178,340,339,175,106,217,201,600,120,402,500,203,243,246,392,601,96,71,99,365,340,227,336,145,318,246,251,226,674,277,238,338,223,387,282,238,397,145,118,158,178,482,556,172,501,637,252],
+    waitData:[{t:'18:55',w:28},{t:'18:57',w:30},{t:'19:01',w:31},{t:'19:03',w:32},{t:'19:06',w:30},{t:'19:16',w:28},{t:'19:30',w:22},{t:'19:35',w:19},{t:'19:42',w:19},{t:'19:45',w:22},{t:'19:51',w:24},{t:'19:57',w:22},{t:'20:06',w:17},{t:'20:23',w:10}],
+    queueFlow:[{t:'18:55',n:100},{t:'19:00',n:118},{t:'19:10',n:137},{t:'19:20',n:155},{t:'19:30',n:167},{t:'19:40',n:205},{t:'19:50',n:230},{t:'20:00',n:220},{t:'20:10',n:200},{t:'20:20',n:180},{t:'20:30',n:140},{t:'20:37',n:100}],
+    notes:[{y:1,t:'19:40에 HNL 수속 시작과 동시에 +71명 단일 최대 유입. 대기인원 급증(205→230명).'},{y:1,t:'18:57부터 대기 라인이 밖으로 넘쳐나기 시작. 실제 EY 오픈 전 대기는 100명 크게 상회 추정.'},{y:1,t:'최대 응대시간 12분 39초(C14), 11분 12초(C14 유아), 11분 00초(C15 유아+반려동물).'},{y:0,t:'C11은 관측 7건 전부 4분 이상, 평균 6분 10초. 특정 카운터 집중 또는 직원 숙련도 차이 추정.'},{y:0,t:'미주 3편이지만 평균 응대 4분 03초는 Case 3 LAX 단독(3분 58초)과 거의 동일.'}]}
+};
+
+const FD={
+  'YP731 (NRT)':{cases:'C1(수), C4(목)',serviceTimes:[258,307,159,323,199,254,90,287,122,94,364,93,114,101,180,77,76,156,202,80,143,167,141,197,201,57,119,100,142,171,102,263,74,328,102,102,149,82,73,141,352,140,73,104,117,123,67,111,183,135,97,94,166,140,100,155,58,82,99,51,94,49,84,139,80,79,37,84,129,56,99,166,78,149,100,95,131,72,52,98,336,168,60,90,94,117,46,90,105,92,115,71,95,92,115,105,83,90,98,66,157],note:'C1 EY 7카운터(수), C4 EY 3카운터(목). 온체 비율이 높을수록 응대시간 단축.'},
+  'YP733 (NRT)':{cases:'C2(화)',serviceTimes:null,note:'응대시간 관측 실패. NRT 특성상 2분 30초~3분 내외 추정.'},
+  'YP101 (LAX)':{cases:'C2(화), C3(목)',serviceTimes:[170,148,72,213,166,60,208,228,167,291,87,333,107,313,122,242,299,443,84,134,284,144,241,130,132,332,104,206,115,366,84,143,103,281,237,218,643,735,476,145,347,464,181,235,225,405,494,774,93,136,397,132,139,365,302,550,163,121,406,194,178,93,199,384,213,114,411,237,155,93,73,162,197,498,539,246,132,101,413,244],note:'미주 노선. 외국인·서류확인·대가족 시 10분+ 빈발.'},
+  'YP601 (BKK)':{cases:'C5(금), C6(수), C8(화)',serviceTimes:[345,237,138,202,190,167,540,96,414,506,92,190,228,149,136,534,286,133,192,660,86,87,182,239,121,168,85,313,438,358,268,278,98,597,405,73,128,385],note:'골프백·반려동물 동반 시 응대시간 급증. 비온체 줄 위험.'},
+  'YP621 (DAD)':{cases:'C6(수), C8(화)',serviceTimes:[101,226,913,148,146,325,691,67,471,237,197,360,255,279,411,136,196,199,219,417,162,391,431,251,262,69,79,139,195,196,353,513,69,216,142,420,164,128,228,98],note:'다낭 노선. 골프백 빈도 높고 최대 응대 15분 이상.'},
+  'YP111 (SFO)':{cases:'C5(금), C6(수)',serviceTimes:[57,116,54,259,72,30,62,102,111,161,247,387,174,51,30,68,62,111,408,283,125,152,110,451,217,274,288,170,90,110,75,57,49,208,88,205,389,269,182],note:'미주 서류확인. BKK/DAD 수속 잔여 인원과 혼재.'},
+  'YP131 (EWR)':{cases:'C9(금)',serviceTimes:[137,201,203,346,108,109,359,269,275,217,91,136,193,338,110,150,254,151,274,436,379,381,393],note:'미주 동부. 3편 동시수속 구조로 28~32분 피크.'},
+  'YP103 (LAX)':{cases:'C9(금)',serviceTimes:[289,272,436,373,59,127,88,239,146,88,172,62,96,92,99,272,248,1212,149,60,90,98],note:'LAX 심야편. EWR+HNL과 동시수속.'},
+  'YP151 (HNL)':{cases:'C9(금)',serviceTimes:[201,600,120,402,500,203,243,246,392,601,96,71,99,365,340,227,336,145,318,246,251,226,674,277,238,338,223,387,282,238,397,145,118,158,178,482,556,172,501,637,252],note:'하와이. 19:40 오픈 시점에 71명 단일 유입.'},
+  'YP801/803 (HKG)':{cases:'C1(수)',serviceTimes:null,note:'YP731과 혼합수속. 별도 응대시간 분리 불가.'}
+};
+
+function pct(arr,p){const s=[...arr].sort((a,b)=>a-b);const i=(p/100)*(s.length-1);const lo=Math.floor(i),hi=Math.ceil(i);return Math.round(s[lo]+(s[hi]-s[lo])*(i-lo));}
+function fmtSec(s){if(s==null||isNaN(s))return'-';return Math.floor(s/60)+'분 '+(s%60)+'초';}
+function calcStats(arr){if(!arr||!arr.length)return null;const s=[...arr].sort((a,b)=>a-b);return{mean:Math.round(arr.reduce((a,b)=>a+b,0)/arr.length),p25:pct(arr,25),p50:pct(arr,50),p75:pct(arr,75),min:s[0],max:s[s.length-1],count:arr.length};}
+
+let charts={};
+function killChart(id){if(charts[id]){charts[id].destroy();delete charts[id];}}
+
+function makeHist(id,times){
+  killChart(id);if(!times||!times.length)return;
+  const mins=times.map(t=>Math.floor(t/60));
+  const mx=Math.max(...mins);
+  const bk=Array(mx+1).fill(0);mins.forEach(m=>bk[m]++);
+  const st=calcStats(times);
+  const p25m=Math.floor(st.p25/60),p50m=Math.floor(st.p50/60),p75m=Math.floor(st.p75/60);
+  const ctx=document.getElementById(id);if(!ctx)return;
+  charts[id]=new Chart(ctx,{type:'bar',data:{labels:bk.map((_,i)=>i+'분'),datasets:[{label:'건수',data:bk,backgroundColor:bk.map((_,i)=>i===p50m?'#1D9E75CC':i===p25m||i===p75m?'#378ADDCC':'#378ADD44'),borderColor:bk.map((_,i)=>i===p50m?'#1D9E75':i===p25m||i===p75m?'#378ADD':'#378ADD77'),borderWidth:1}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:10}},title:{display:true,text:'응대시간(분)',font:{size:10}}},y:{ticks:{stepSize:1,font:{size:10}},title:{display:true,text:'건수',font:{size:10}}}}}});
+}
+function makeWait(id,wd){
+  killChart(id);if(!wd||!wd.length)return;
+  const ctx=document.getElementById(id);if(!ctx)return;
+  charts[id]=new Chart(ctx,{type:'bar',data:{labels:wd.map(d=>d.t),datasets:[{label:'대기(분)',data:wd.map(d=>d.w),backgroundColor:'#1D9E7566',borderColor:'#1D9E75',borderWidth:1}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:10},maxRotation:45,autoSkip:false}},y:{title:{display:true,text:'분',font:{size:10}},beginAtZero:true}}}});
+}
+function makeQueue(id,qf){
+  killChart(id);if(!qf||!qf.length)return;
+  const ctx=document.getElementById(id);if(!ctx)return;
+  charts[id]=new Chart(ctx,{type:'line',data:{labels:qf.map(d=>d.t),datasets:[{label:'대기인원',data:qf.map(d=>d.n),borderColor:'#BA7517',backgroundColor:'#BA751722',fill:true,tension:0.3,pointRadius:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:10},maxRotation:45}},y:{title:{display:true,text:'명',font:{size:10}},beginAtZero:true}}}});
+}
+
+function renderCase(key){
+  const d=CD[key];const st=calcStats(d.serviceTimes);
+  const avgW=d.waitData.length?Math.round(d.waitData.reduce((a,b)=>a+b.w,0)/d.waitData.length):null;
+  const sk=key.replace(/ /g,'_');
+  let h='';
+
+  h+=`<div class="sec-title" style="margin-top:4px;">승객 대기시간 (줄 선 시각 기준)</div>`;
+  if(d.waitData.length){
+    h+=`<div class="metrics" style="grid-template-columns:repeat(3,1fr);margin-bottom:8px;"><div class="metric"><div class="ml">관측 건수</div><div class="mv">${d.waitData.length}건</div></div><div class="metric"><div class="ml">평균 대기</div><div class="mv">${avgW}분</div></div><div class="metric"><div class="ml">최대 대기</div><div class="mv">${Math.max(...d.waitData.map(x=>x.w))}분</div></div></div>`;
+    h+=`<div class="chart-wrap" style="height:160px"><canvas id="wait_${sk}"></canvas></div>`;
+  } else {
+    h+=`<p class="no-data">대기시간 관측 데이터 없음</p>`;
+  }
+
+  h+=`<div class="divider"></div><div class="sec-title">시간대별 대기인원 흐름</div>`;
+  h+=`<div class="chart-wrap" style="height:155px"><canvas id="queue_${sk}"></canvas></div>`;
+
+  h+=`<div class="divider"></div><div class="sec-title">카운터 응대시간 분포</div>`;
+  if(st){
+    h+=`<div class="metrics" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:8px;"><div class="metric"><div class="ml">평균</div><div class="mv-sm">${fmtSec(st.mean)}</div></div><div class="metric"><div class="ml">최소</div><div class="mv-sm">${fmtSec(st.min)}</div></div><div class="metric"><div class="ml">최대</div><div class="mv-sm">${fmtSec(st.max)}</div></div></div>`;
+    h+=`<div class="pct-row"><div class="pct-card"><div class="pct-label">P25</div><div class="pct-val">${fmtSec(st.p25)}</div></div><div class="pct-card mid"><div class="pct-label">P50 (중앙값)</div><div class="pct-val">${fmtSec(st.p50)}</div></div><div class="pct-card"><div class="pct-label">P75</div><div class="pct-val">${fmtSec(st.p75)}</div></div></div>`;
+    h+=`<div class="legend"><span><span class="legend-sq" style="background:#378ADD44;border:1px solid #378ADD77;"></span>전체</span><span><span class="legend-sq" style="background:#378ADDCC;border:1px solid #378ADD;"></span>P25/P75</span><span><span class="legend-sq" style="background:#1D9E75CC;border:1px solid #1D9E75;"></span>P50</span></div>`;
+    h+=`<div class="chart-wrap" style="height:175px"><canvas id="hist_${sk}"></canvas></div>`;
+  } else {
+    h+=`<p class="no-data">응대시간 관측 데이터 없음 (Case 2)</p>`;
+  }
+
+  h+=`<div class="divider"></div><div class="sec-title">특이사항 및 해석</div><div class="note-box">`;
+  h+=`<div style="font-size:12px;font-weight:500;color:#1a1a1a;margin-bottom:5px;">${d.label}</div>`;
+  h+=`<div style="font-size:11px;color:#aaa;margin-bottom:8px;">EY 카운터 ${d.eyCounters}개 | 오픈 전 EY 대기 ${d.preQueue}명</div>`;
+  d.notes.forEach(n=>{
+    h+=`<div class="note-row"><span class="${n.y?'note-icon-warn':'note-icon-info'}">${n.y?'▲':'●'}</span><span class="note-text">${n.t}</span></div>`;
+  });
+  h+=`</div>`;
+
+  document.getElementById('caseContent').innerHTML=h;
+  setTimeout(()=>{
+    if(d.waitData.length) makeWait('wait_'+sk,d.waitData);
+    makeQueue('queue_'+sk,d.queueFlow);
+    if(st) makeHist('hist_'+sk,d.serviceTimes);
+  },50);
+}
+
+function renderFlight(key){
+  const d=FD[key];const st=calcStats(d.serviceTimes);
+  const sk=key.replace(/[^a-zA-Z0-9]/g,'_');
+  let h=`<div style="font-size:12px;color:#888;margin-bottom:12px;">관련 케이스: ${d.cases}</div>`;
+  if(st){
+    h+=`<div class="metrics" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:8px;"><div class="metric"><div class="ml">평균</div><div class="mv-sm">${fmtSec(st.mean)}</div></div><div class="metric"><div class="ml">최소</div><div class="mv-sm">${fmtSec(st.min)}</div></div><div class="metric"><div class="ml">최대</div><div class="mv-sm">${fmtSec(st.max)}</div></div></div>`;
+    h+=`<div class="pct-row"><div class="pct-card"><div class="pct-label">P25</div><div class="pct-val">${fmtSec(st.p25)}</div></div><div class="pct-card mid"><div class="pct-label">P50 (중앙값)</div><div class="pct-val">${fmtSec(st.p50)}</div></div><div class="pct-card"><div class="pct-label">P75</div><div class="pct-val">${fmtSec(st.p75)}</div></div></div>`;
+    h+=`<div class="legend"><span><span class="legend-sq" style="background:#378ADD44;border:1px solid #378ADD77;"></span>전체</span><span><span class="legend-sq" style="background:#378ADDCC;border:1px solid #378ADD;"></span>P25/P75</span><span><span class="legend-sq" style="background:#1D9E75CC;border:1px solid #1D9E75;"></span>P50</span></div>`;
+    h+=`<div class="chart-wrap" style="height:190px"><canvas id="fhist_${sk}"></canvas></div>`;
+  } else {
+    h+=`<p class="no-data">응대시간 관측 데이터 없음</p>`;
+  }
+  h+=`<div class="divider"></div><div class="note-box"><div class="note-text">${d.note}</div></div>`;
+  document.getElementById('flightContent').innerHTML=h;
+  setTimeout(()=>{ if(st) makeHist('fhist_'+sk,d.serviceTimes); },50);
+}
+
+let curCase=Object.keys(CD)[0],curFlight=Object.keys(FD)[0];
+function buildCaseTabs(){document.getElementById('caseTabs').innerHTML=Object.keys(CD).map((k,i)=>`<button class="subtab ${i===0?'active':''}" onclick="selCase('${k}',this)">${k}</button>`).join('');}
+function buildFlightTabs(){document.getElementById('flightTabs').innerHTML=Object.keys(FD).map((k,i)=>`<button class="subtab ${i===0?'active':''}" onclick="selFlight('${k}',this)">${k.split(' ')[0]}</button>`).join('');}
+function selCase(k,btn){curCase=k;document.querySelectorAll('#caseTabs .subtab').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderCase(k);}
+function selFlight(k,btn){curFlight=k;document.querySelectorAll('#flightTabs .subtab').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderFlight(k);}
+function switchMain(tab,ev){
+  document.querySelectorAll('#mainTabs .tab').forEach(b=>b.classList.remove('active'));ev.target.classList.add('active');
+  if(tab==='case'){document.getElementById('casePanel').classList.add('active');document.getElementById('flightPanel').classList.remove('active');renderCase(curCase);}
+  else{document.getElementById('flightPanel').classList.add('active');document.getElementById('casePanel').classList.remove('active');renderFlight(curFlight);}
+}
+buildCaseTabs();buildFlightTabs();
+setTimeout(()=>renderCase(curCase),150);
+</script>
+</body>
+</html>
